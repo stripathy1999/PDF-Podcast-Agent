@@ -1,0 +1,13 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.git/
+.gitignore
+output/
+agent1q*_data.json
+*.md
+render.yaml
+test_pipeline.py
+.dockerignore
