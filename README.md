@@ -1,89 +1,114 @@
-# PDF-to-Podcast Agent
+# PDF-to-Podcast Agent (ASI:One + AgentChatProtocol + AgentPaymentProtocol)
 
-> Turn any research PDF into a playable 2-host debate podcast with live Q&A and interactive debates — right inside ASI:One.
-> Built on the Fetch.ai uAgents framework for the ASI:One Innovation Lab.
+A multi-agent system that:
 
----
+- Accepts a **PDF research paper** via the **AgentChatProtocol**
+- Converts it into a **2-host debate podcast** (MP3 + DOCX transcript) using **ASI:One** for scripting and **OpenAI TTS** for voices
+- Offers **live Q&A** with paper-aware host agents (free)
+- Runs a **turn-by-turn live debate** between hosts, gated by a **$10 Stripe payment** via the **AgentPaymentProtocol**
+- Supports **16 host personality combos** (e.g. Investigative Journalist vs Futurist)
 
-## What This Agent Does
+Built on the [Fetch.ai uAgents](https://github.com/fetchai/uAgents) framework for the [ASI:One Innovation Lab](https://innovationlab.fetch.ai).
 
-Reading dense research papers causes serious fatigue. This agent converts any
-technical PDF into an MP3 debate podcast featuring two AI hosts, then lets you
-interact with the hosts live in the ASI:One chat.
+## Features
 
-**Core Pipeline:**
-1. Upload a PDF → agent extracts key insights via RAG
-2. Generates a debate script between a Skeptic and an Expert
-3. Synthesises audio with distinct voices using OpenAI TTS
-4. Delivers the MP3, a DOCX transcript, and a script preview
+- ✅ PDF text extraction with pdfplumber
+- ✅ RAG-style key insight extraction (core thesis, metrics, controversy)
+- ✅ AI-generated debate script between a Skeptic and an Expert
+- ✅ Parallel TTS voice synthesis with pydub audio stitching
+- ✅ DOCX transcript with extended director's cut
+- ✅ Live Q&A — tag @skeptic-agent or @expert-agent to ask anything
+- ✅ Live Debate — 8-turn agent-to-agent debate streamed in chat
+- ✅ Host Personality Customization — 16 combos across 4 presets
+- ✅ Stripe payment gate ($10 Live Show Pass) via AgentPaymentProtocol
+- ✅ Docker Compose deployment for all 6 agents
 
-**Post-Show Features (Live Show Pass — $10 via Stripe):**
-- **Live Debate** — Watch @skeptic-agent and @expert-agent debate the paper turn-by-turn
-- **Host Personality Customization** — 16 personality combos (e.g. Investigative Journalist vs Futurist)
-- **Extended Q&A** — Tag either host to ask follow-up questions
+## How it works
 
-**Free Features:**
-- **Live Q&A** — Tag @skeptic-agent or @expert-agent to ask anything about the paper
-
----
-
-## Architecture
-
-```
-ASI:One Chat
-     |  (Agent Chat Protocol + Agent Payment Protocol)
-     v
-+----------------------------------------------------------+
-|          Orchestrator  (port 8000)                        |
-|  - PDF text extraction (pdfplumber)                      |
-|  - Pipeline dispatch (send_and_receive)                  |
-|  - Stripe payment gate (embedded checkout)               |
-|  - Live debate orchestration                             |
-|  - DOCX generation + audio file serving                  |
-+--------+-----------------+--------------+--------+-------+
-         |                 |              |        |
-  ExtractRequest    ResearchInsights  PodcastScript |
-         v                 v              v        |
-+----------------+  +-------------+  +-----------+ |
-|  RAG Extractor |  | Scriptwriter|  | Voice     | |
-|  (port 8001)   |  | (port 8002) |  | Studio    | |
-|  ASI:One LLM   |  | ASI:One LLM|  | (port 8003| |
-|  JSON mode     |  | -> 10-14    |  | OpenAI TTS| |
-|  -> 3 facts    |  | lines       |  | pydub     | |
-+----------------+  +-------------+  +-----------+ |
-                                                    |
-                              ContextInjection / DebateTurn
-                              v                     v
-                     +----------------+  +----------------+
-                     | Host A (Skeptic|  | Host B (Expert)|
-                     | (port 8004)    |  | (port 8005)    |
-                     | ASI:One LLM    |  | ASI:One LLM    |
-                     | Q&A + Debate   |  | Q&A + Debate   |
-                     +----------------+  +----------------+
+```text
+User uploads PDF to ASI:One
+        │
+        ▼
+  ┌─────────────┐    ExtractRequest     ┌──────────────┐
+  │ Orchestrator │──────────────────────▶│ RAG Extractor│
+  │  (port 8000) │◀─ ResearchInsights ──│  (port 8001) │
+  │              │                      └──────────────┘
+  │              │    PodcastScript      ┌──────────────┐
+  │              │──────────────────────▶│ Scriptwriter │
+  │              │◀─ PodcastScript ─────│  (port 8002) │
+  │              │                      └──────────────┘
+  │              │    PodcastScript      ┌──────────────┐
+  │              │──────────────────────▶│ Voice Studio │
+  │              │◀─ AudioResponse ─────│  (port 8003) │
+  │              │                      └──────────────┘
+  │              │    ContextInjection   ┌──────────────┐
+  │              │─────────────────────▶│ Host A       │
+  │              │    DebateTurn         │ "Skeptic"    │
+  │              │─────────────────────▶│  (port 8004) │
+  │              │                      └──────────────┘
+  │              │    ContextInjection   ┌──────────────┐
+  │              │─────────────────────▶│ Host B       │
+  │              │    DebateTurn         │ "Expert"     │
+  │              │─────────────────────▶│  (port 8005) │
+  └─────────────┘                      └──────────────┘
 ```
 
----
+1. **Orchestrator** extracts text from the PDF with `pdfplumber`
+2. **RAG Extractor** distills 40+ pages into 3 structured facts (JSON mode)
+3. **Scriptwriter** turns facts into 10–14 lines of natural debate banter
+4. **Voice Studio** fires parallel TTS calls and stitches a single MP3
+5. **Orchestrator** generates a DOCX transcript and delivers everything to the user
+6. **Host A & Host B** remain available for live Q&A and debate rounds
+
+## Payment flow
+
+1. User types **"debate"** or **"customize"** in chat
+2. Orchestrator sends `RequestPayment` with embedded Stripe Checkout (`ui_mode="embedded_page"`)
+3. User completes payment in the Stripe overlay
+4. ASI:One sends `CommitPayment` → Orchestrator verifies via Stripe API → sends `CompletePayment`
+5. Features unlock — user types **"continue debate"** to start the live show
+
+## Getting keys
+
+### ASI:One
+
+- Create an API key from the [ASI:One developer page](https://asi1.ai)
+- Set it as `ASI1_API_KEY`
+
+### OpenAI (TTS only)
+
+- Get an API key from [platform.openai.com](https://platform.openai.com)
+- Set it as `OPENAI_API_KEY`
+- Used only for text-to-speech audio generation — all text generation uses ASI:One
+
+### Agentverse
+
+- Get an API key from [agentverse.ai](https://agentverse.ai)
+- Set it as `AGENTVERSE_API_KEY`
+
+### Stripe (test mode — optional)
+
+- Use a Stripe sandbox for testing (no real money moves). See [Stripe Sandboxes](https://docs.stripe.com/sandboxes).
+- Get your test keys. See [Stripe API keys](https://docs.stripe.com/keys).
+- Copy:
+  - **Secret key** (`sk_test_...`) → `STRIPE_SECRET_KEY`
+  - **Publishable key** (`pk_test_...`) → `STRIPE_PUBLISHABLE_KEY`
+- Leave `STRIPE_SECRET_KEY` blank to disable payment gating (free/dev mode).
 
 ## Prerequisites
 
-| Tool | Install |
-|------|---------|
-| Python 3.10+ | [python.org](https://python.org) |
-| ffmpeg | `winget install ffmpeg` · `brew install ffmpeg` · `apt install ffmpeg` |
-| Docker (optional) | [docker.com](https://docker.com) |
-| ASI:One API key | [asi1.ai](https://asi1.ai) |
-| OpenAI API key | [platform.openai.com](https://platform.openai.com) (TTS only) |
-| Agentverse API key | [agentverse.ai](https://agentverse.ai) |
-| Stripe API keys (optional) | [dashboard.stripe.com](https://dashboard.stripe.com/apikeys) |
+- Python 3.10+
+- ffmpeg on PATH (`winget install ffmpeg` · `brew install ffmpeg` · `apt install ffmpeg`)
+- Docker (optional, for containerised deployment)
 
----
-
-## Setup (Local)
+## Setup
 
 ```bash
-cd pdf-podcast-agent
+# Clone the repo
+git clone https://github.com/stripathy1999/PDF-Podcast-Agent.git
+cd PDF-Podcast-Agent
 
-# Create and activate virtual environment
+# Create virtual environment
 python -m venv venv
 source venv/bin/activate        # macOS / Linux
 # .\venv\Scripts\Activate.ps1  # Windows
@@ -95,149 +120,70 @@ pip install -r requirements.txt
 cp .env.example .env
 # Edit .env with your API keys
 
-# Get agent addresses and paste into .env
+# Print agent addresses and paste into .env
 python get_addresses.py
 ```
 
-### Running (6 terminals)
+## Running locally (6 terminals)
 
 ```bash
-python extractor_agent.py       # Terminal 1
-python scriptwriter_agent.py    # Terminal 2
-python voice_studio_agent.py    # Terminal 3
-python host_a_agent.py          # Terminal 4
-python host_b_agent.py          # Terminal 5
-python orchestrator.py          # Terminal 6 (start last)
+# Terminal 1–5: start sub-agents first
+python extractor_agent.py
+python scriptwriter_agent.py
+python voice_studio_agent.py
+python host_a_agent.py
+python host_b_agent.py
+
+# Terminal 6: start orchestrator last
+python orchestrator.py
 ```
 
-Or use the convenience launcher:
+Or use the convenience launcher (starts all 6 as subprocesses):
 
 ```bash
 python run.py
 ```
 
----
-
-## Setup (Docker)
+## Running with Docker
 
 ```bash
-cd pdf-podcast-agent
-
-# Configure environment
 cp .env.example .env
 # Edit .env with your API keys and agent addresses
 
-# Build and start all 6 agents
 docker-compose up --build -d
-
-# Check logs
 docker-compose logs -f
-
-# Verify all containers are running
-docker ps
 ```
-
-### Docker Commands
-
-```bash
-# Stop all agents
-docker-compose down
-
-# Rebuild from scratch
-docker-compose build --no-cache
-
-# Restart
-docker-compose up -d
-
-# View logs for a specific agent
-docker-compose logs -f orchestrator
-docker-compose logs -f host-a
-```
-
----
 
 ## Connecting to ASI:One
 
-1. With the Orchestrator running, copy the Inspector URL from its startup log:
+1. Start the Orchestrator — it prints an **Agent inspector** link:
    ```
    Agent inspector available at https://agentverse.ai/inspect/?uri=...
    ```
-2. Open that URL in your browser
-3. Click **Connect** → **Mailbox** → **Finish**
-4. Go to [asi1.ai](https://asi1.ai) and find the agent by name
-   `pdf_podcast_orchestrator` or by its address
+2. Open the inspector link and click **Connect** → **Mailbox** → **Finish**
+3. Go to [asi1.ai](https://asi1.ai) and find `pdf_podcast_orchestrator` by name or address
 
----
+## Testing
 
-## How to Use
+### Via ASI:One
 
-### Generate a Podcast
+1. Open [ASI:One](https://asi1.ai)
+2. Start a chat with the agent
+3. Upload a PDF and type: **"Turn this into a 3-minute debate"**
+4. The agent replies with the podcast MP3, DOCX transcript, and script preview
+5. Tag **@skeptic-agent** or **@expert-agent** to ask follow-up questions (free)
+6. Type **"debate"** to unlock the live show via Stripe ($10)
 
-Upload a PDF to the agent in ASI:One chat, or paste the full text with a prompt:
+### Local smoke test (no ASI:One)
 
-```
-[paste paper text or attach PDF]
-Turn this into a 3-minute debate.
-```
-
-### Live Q&A (Free)
-
-After the podcast is generated, tag the hosts directly:
-
-```
-@skeptic-agent why did you question the sample size?
-@expert-agent what evidence supports your claim?
+```bash
+python test_pipeline.py "path/to/paper.pdf"
 ```
 
-### Live Debate ($10 via Stripe)
+## Project structure
 
-Type `debate` to trigger the Stripe payment overlay. After payment:
-
-```
-continue debate          — start the live debate
-customize                — see personality options
-A:2 B:3                  — set personalities (e.g. Investigative Journalist + Futurist)
-```
-
-### Personality Presets
-
-| # | @skeptic-agent | @expert-agent |
-|---|----------------|---------------|
-| 1 | Classic Skeptic | Researcher |
-| 2 | Investigative Journalist | Industry Insider |
-| 3 | Academic Critic | Futurist |
-| 4 | Industry Veteran | Enthusiastic Teacher |
-
----
-
-## Configuration
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ASI1_API_KEY` | — | **Required** — ASI:One LLM |
-| `OPENAI_API_KEY` | — | **Required** — OpenAI TTS |
-| `AGENTVERSE_API_KEY` | — | **Required** — agent mailbox |
-| `EXTRACTOR_ADDRESS` | — | From `get_addresses.py` |
-| `SCRIPTWRITER_ADDRESS` | — | From `get_addresses.py` |
-| `VOICE_STUDIO_ADDRESS` | — | From `get_addresses.py` |
-| `HOST_A_ADDRESS` | — | From `get_addresses.py` |
-| `HOST_B_ADDRESS` | — | From `get_addresses.py` |
-| `ASI1_MODEL` | `asi1-mini` | ASI:One text generation model |
-| `TTS_MODEL` | `tts-1` | `tts-1` (fast) or `tts-1-hd` |
-| `VOICE_HOST_A` | `alloy` | Voice for the Skeptic |
-| `VOICE_HOST_B` | `echo` | Voice for the Expert |
-| `SILENCE_MS` | `400` | Gap between dialogue lines (ms) |
-| `OUTPUT_DIR` | `output` | Where MP3/DOCX files are saved |
-| `STRIPE_SECRET_KEY` | — | Enables payment gate |
-| `STRIPE_PUBLISHABLE_KEY` | — | For embedded checkout |
-| `STRIPE_LIVE_SHOW_PRICE_CENTS` | `1000` | Price in cents ($10) |
-
----
-
-## Project Structure
-
-```
-pdf-podcast-agent/
+```text
+PDF-Podcast-Agent/
 ├── orchestrator.py        # Main agent — chat protocol, payment, debate relay
 ├── extractor_agent.py     # Agent 1: RAG extraction (port 8001)
 ├── scriptwriter_agent.py  # Agent 2: Debate script generation (port 8002)
@@ -246,22 +192,45 @@ pdf-podcast-agent/
 ├── host_b_agent.py        # Host B: The Expert — Q&A + debate (port 8005)
 ├── schemas.py             # Pydantic models (typed contracts between agents)
 ├── get_addresses.py       # Prints agent addresses (run first)
-├── run.py                 # Convenience launcher (starts all agents)
+├── run.py                 # Convenience launcher (all 6 agents)
 ├── test_pipeline.py       # Local smoke test
 ├── requirements.txt       # Python dependencies
 ├── .env.example           # Template for environment variables
 ├── Dockerfile             # Container image (Python 3.12 + ffmpeg)
-├── docker-compose.yml     # Multi-service deployment (6 agents)
-├── .dockerignore
-├── .gitignore
+├── docker-compose.yml     # Multi-service deployment (6 containers)
 ├── render.yaml            # Render.com deployment config
-└── output/                # Generated MP3/DOCX files
+└── output/                # Generated MP3/DOCX files (gitignored)
 ```
 
----
+## Notes
 
-## Local Test (no ASI:One needed)
+- The **orchestrator** is the only public-facing agent. The five sub-agents never appear in ASI:One's discovery index.
+- State is stored in `ctx.storage` per session — each podcast gets a unique `session_id`.
+- The **live debate** accumulates all turns internally and delivers the full transcript in one message at the end to avoid repetition in chat.
+- Host agents receive the full paper context via `ContextInjection` so they can answer any question about the document.
+- `audioop-lts` in `requirements.txt` is only installed on Python 3.13+ (pydub compatibility shim).
 
-```bash
-python test_pipeline.py "path/to/paper.pdf"
-```
+## Troubleshooting
+
+- **"Missing ASI1_API_KEY / OPENAI_API_KEY / AGENTVERSE_API_KEY"**
+  - Make sure you copied `.env.example` → `.env` and filled in the values.
+- **"I do not have enough funds to register on Almanac contract"**
+  - Safe to ignore for local dev. The agent still runs via mailbox + Agentverse.
+- **Port already in use (WinError 10048)**
+  - Kill the stale process: `Get-NetTCPConnection -LocalPort 8000 | Select-Object OwningProcess` then `Stop-Process -Id <pid> -Force`
+- **"Endpoint configuration overrides mailbox setting"**
+  - The orchestrator removes its explicit `endpoint` when `AGENTVERSE_API_KEY` is set. Make sure the key is present in `.env`.
+- **Debate hosts repeat arguments**
+  - Full debate history is passed to each host via the `debate_history` field. Prompts explicitly instruct hosts to avoid repetition.
+- **Docker build fails with audioop-lts**
+  - The `requirements.txt` uses a Python version marker so `audioop-lts` is skipped on Python <3.13. Rebuild with `docker-compose build --no-cache`.
+
+## Resources
+
+- [Innovation Lab Docs](https://innovationlab.fetch.ai/resources/docs/intro)
+- [Agentverse](https://agentverse.ai/)
+- [ASI:One API](https://asi1.ai/)
+- [uAgents Framework](https://github.com/fetchai/uAgents)
+- [Agent Chat Protocol](https://innovationlab.fetch.ai/resources/docs/agent-creation/uagent-creation)
+- [Agent Payment Protocol](https://innovationlab.fetch.ai/resources/docs/payments)
+- [Stripe Sandboxes](https://docs.stripe.com/sandboxes)
